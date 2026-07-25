@@ -1,0 +1,704 @@
+// ═══════════════════════════════════════════════════════════════════════════
+//  Decoy Font Decoder — architecture model
+//  Built by Haroon K M (@haroontrailblazer) · MIT
+//
+//  BOUNDARY DECISION, read this first:
+//
+//  → The agent hosts — Claude Code, Codex, Claude.ai — are EXTERNAL systems.
+//    Haroon owns none of them.
+//  → The skill packages he ships INTO those hosts are CONTAINERS of this
+//    system. Same reasoning C4 uses for a single-page app: it executes inside
+//    someone else's runtime, but he owns and versions every byte of it.
+//  → The working directory is a CONTAINER (store), not scenery. revealed.png
+//    and decoy.png are the actual interface between the decoder and the agent
+//    that reads them. Hiding that would hide how the system works.
+//  → Tesseract, GitHub and PyPI are external. He owns none of them, and the
+//    decoder degrades gracefully when Tesseract is absent.
+//
+//  That boundary is why Level 1 is a plain `include *` with nothing filtered.
+// ═══════════════════════════════════════════════════════════════════════════
+
+specification {
+
+  color brand-green   #22c55e            // MIT badge green, from the README
+  color python-blue   #3776AB            // Python badge
+  color claude-clay   #D97757            // Claude Code badge
+  color codex-ink     rgb(17, 17, 17)    // #111111 is all digits, parser rejects it
+
+  // ── C4 abstractions, named after the model they implement ────────────────
+
+  element person {
+    notation 'Person'
+    style {
+      shape person
+      color python-blue
+    }
+  }
+
+  element softwareSystem {
+    notation 'Software system, in scope'
+    style {
+      color brand-green
+      size xl
+    }
+  }
+
+  element externalSystem {
+    notation 'Software system, external'
+    style {
+      color muted
+    }
+  }
+
+  element container {
+    notation 'Container: application'
+    style {
+      color brand-green
+      size lg
+    }
+  }
+
+  element containerStore {
+    notation 'Container: file store'
+    style {
+      shape storage
+      color brand-green
+      size lg
+    }
+  }
+
+  element containerDoc {
+    notation 'Container: portable document'
+    style {
+      shape document
+      color brand-green
+      size lg
+    }
+  }
+
+  element component {
+    notation 'Component'
+    style {
+      shape component
+      color brand-green
+      size sm
+    }
+  }
+
+  // ── relationship kinds, which generate the legend ─────────────────────────
+
+  relationship uses {
+    notation 'Primary invocation path'
+    line solid
+    head normal
+  }
+
+  relationship internal {
+    notation 'In-process call'
+    line dashed
+    color gray
+  }
+
+  relationship persist {
+    notation 'Reads / writes files'
+    line solid
+    head vee
+  }
+
+  relationship install {
+    notation 'Install / dependency'
+    line dotted
+    color amber
+  }
+
+  tag lowfreq       // the hidden, blurred layer — the real message
+  tag highfreq      // the sharp decoy layer — the fake message
+  tag optional
+  tag packaging
+
+  deploymentNode workstation {
+    style {
+      color python-blue
+      opacity 15%
+    }
+  }
+
+  deploymentNode platform {
+    style {
+      color muted
+      opacity 15%
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  MODEL
+// ═══════════════════════════════════════════════════════════════════════════
+
+model {
+
+  // ── people ───────────────────────────────────────────────────────────────
+
+  analyst = person 'Analyst' 'Holds a decoy-font image and needs the message a machine cannot read. Installs a plugin, or just runs the script.'
+
+  // ── the software system in scope ─────────────────────────────────────────
+
+  decoyFontDecoder = softwareSystem 'Decoy Font Decoder' 'Separates a decoy-font image into its two spatial-frequency layers and reports both: the blurred real message and the sharp text planted to fool machines.' {
+    link https://github.com/haroontrailblazer/decoy-font-decoder 'Repository'
+
+    // ── the decoder itself ─────────────────────────────────────────────────
+
+    decoderCli = container 'Decoder CLI' 'decode.py — the whole insight in one script. Inverts, low-passes, stretches, subtracts, optionally reads.' {
+      technology 'Python 3.8+ · OpenCV · NumPy'
+      icon tech:python
+
+      cli = component 'Argument Parser' 'IMAGE · -o OUT_DIR · --sigma-frac 0.0075 · --gamma 0.6 · --no-ocr'
+
+      loader = component 'Loader and Inverter' 'Reads the image, converts to grayscale, inverts so ink mass becomes signal rather than absence of it'
+
+      lowpass = component 'Gaussian Low-Pass' 'The one step that does the work. Sigma scales to the image, so the thin outlines carry too little ink mass to survive and the blurred glyphs do.' {
+        #lowfreq
+        technology 'sigma ~ 1% of the long edge'
+      }
+
+      stretch = component 'Contrast and Gamma Stretch' 'Pushes the surviving letter mass back to readable dark-on-white' {
+        #lowfreq
+        technology 'gamma 0.6 default'
+      }
+
+      subtractor = component 'Decoy Isolator' 'Original minus the low-pass layer. What is left is the sharp outline layer on its own — the fake text, extracted rather than discarded.' {
+        #highfreq
+      }
+
+      ocr = component 'OCR Reader' 'Optional transcription of the revealed layer. Absent Tesseract, both layers are still written and the agent reads them by eye.' {
+        #optional
+        technology 'pytesseract'
+      }
+
+      writer = component 'Output Writer' 'revealed.png and decoy.png into OUT_DIR'
+    }
+
+    batchDecoder = container 'Batch Decoder' 'squint_decode.py — minimal loop over a folder, hidden layer only. No OCR, no decoy extraction.' {
+      technology 'Python'
+    }
+
+    // ── what the decoder reads and writes ──────────────────────────────────
+
+    workDir = containerStore 'Working Directory' 'Image in, two layers out. This is the interface between the decoder and whichever agent reads the result — the agent verifies by looking, not by trusting a return value.' {
+      technology 'Local filesystem · -o OUT_DIR'
+    }
+
+    samples = containerStore 'Sample Images' 'decoy-font-message*.png — the bundled decoy-font examples, so the skill can be proven before it is trusted' {
+      technology 'PNG fixtures'
+    }
+
+    // ── one skill, packaged for three hosts ────────────────────────────────
+
+    claudeCodePlugin = container 'Claude Code Plugin' 'Marketplace entry, skill and slash command' {
+      #packaging
+      technology 'Claude Code plugin'
+      icon tech:anthropic
+
+      pluginManifest = component 'Plugin Manifest' '.claude-plugin/plugin.json and marketplace metadata'
+      ccSkill = component 'decoy-decode Skill' 'claude-skills/decoy-decode/SKILL.md'
+      slashCommand = component 'Slash Command' 'commands/ — /decoy-decode <image>'
+    }
+
+    codexPlugin = container 'Codex Plugin' 'Plugin manifest, skill and the UI metadata Codex needs to surface it' {
+      #packaging
+      technology 'Codex plugin'
+
+      codexManifest = component 'Plugin Manifest' '.codex-plugin/plugin.json'
+      codexSkill = component 'decoy-decode Skill' 'codex-skills/decoy-decode/SKILL.md'
+      agentsYaml = component 'Agent Metadata' 'agents/openai.yaml'
+    }
+
+    claudeAiSkill = container 'Claude.ai Skill Package' 'Source for the uploadable skill, plus the script that zips it' {
+      #packaging
+      technology 'Uploadable skill zip'
+
+      caSkillSource = component 'Skill Source' 'claude-ai-skill/decoy-decode/SKILL.md'
+      zipBuilder = component 'Zip Builder' 'claude-ai-skill/build-zip.py — emits decoy-decode.zip'
+      installGuide = component 'Install Guide' 'claude-ai-skill/README.md — Customize then Skills'
+    }
+
+    chatPrompt = containerDoc 'Portable Chat Workflow' 'prompts/decode-in-chat.md — the same procedure as plain text, for any assistant with no plugin system at all' {
+      #packaging
+    }
+  }
+
+  // ── external software systems ────────────────────────────────────────────
+
+  claudeCodeHost = externalSystem 'Claude Code' 'Agent runtime. Installs the plugin, runs the decoder, then looks at both layers.' {
+    style {
+      color claude-clay
+    }
+  }
+
+  codexHost = externalSystem 'Codex' 'Agent runtime. Runs the bundled decoder and displays both outputs in the task.' {
+    style {
+      color codex-ink
+    }
+  }
+
+  claudeAiHost = externalSystem 'Claude.ai' 'Chat runtime with an uploadable skill slot and a code sandbox' {
+    style {
+      color claude-clay
+    }
+  }
+
+  ocrEngine = externalSystem 'OCR Engine' 'Transcribes the revealed layer when it is present. Every output survives its absence, which is why it is optional rather than a dependency.' {
+    #optional
+    technology 'Tesseract via pytesseract'
+  }
+
+  codeHost = externalSystem 'Source Host' 'Serves the repository and the plugin marketplace entry both agents install from' {
+    technology 'GitHub'
+  }
+
+  packageRegistry = externalSystem 'Package Registry' 'Resolves OpenCV, NumPy and pytesseract' {
+    technology 'PyPI · requirements.txt'
+  }
+
+  // ── people and external systems, to the system in scope ──────────────────
+
+  analyst -[uses]-> claudeCodeHost 'asks what the image really says'
+  analyst -[uses]-> codexHost 'asks Codex to run $decoy-decode on the image'
+  analyst -[uses]-> claudeAiHost 'attaches the image in a new chat'
+  analyst -[uses]-> cli 'python decode.py IMAGE — no agent involved'
+  analyst -[uses]-> batchDecoder 'python squint_decode.py over a folder'
+  analyst -[uses]-> chatPrompt 'pastes the workflow into any assistant that has no plugin system'
+  analyst -[uses]-> zipBuilder 'python claude-ai-skill/build-zip.py'
+  analyst -[persist]-> workDir 'opens revealed.png and reads the message by eye'
+
+  claudeCodeHost -[uses]-> slashCommand '/decoy-decode path/to/decoy-image.png'
+  claudeCodeHost -[uses]-> ccSkill 'auto-invokes on a natural-language ask'
+  claudeCodeHost -[install]-> codeHost '/plugin marketplace add haroontrailblazer/decoy-font-decoder'
+  claudeCodeHost -[persist]-> workDir 'views both layers to verify the reading'
+
+  codexHost -[uses]-> codexSkill 'runs $decoy-decode'
+  codexHost -[install]-> codeHost 'adds the repository as a plugin source'
+  codexHost -[persist]-> workDir 'inspects the revealed layer, displays both in the task'
+
+  claudeAiHost -[uses]-> caSkillSource 'runs the uploaded skill'
+  claudeAiHost -[persist]-> workDir 'views both layers in the sandbox'
+
+  // ── inside the boundary, package to decoder ──────────────────────────────
+
+  ccSkill -[uses]-> cli 'python decode.py IMAGE'
+  codexSkill -[uses]-> cli 'python decode.py IMAGE'
+  caSkillSource -[uses]-> cli 'python decode.py IMAGE, in the sandbox'
+
+  slashCommand -[internal]-> ccSkill 'passes the image path through'
+  pluginManifest -[internal]-> ccSkill 'registers the skill and the marketplace entry'
+  codexManifest -[internal]-> codexSkill 'registers the skill'
+  agentsYaml -[internal]-> codexSkill 'declares it for the Codex UI'
+  zipBuilder -[internal]-> caSkillSource 'packs SKILL.md and the decoder into decoy-decode.zip'
+  installGuide -[internal]-> caSkillSource 'documents the upload path'
+
+  // ── inside the decoder ───────────────────────────────────────────────────
+
+  cli -[internal]-> loader 'hands over the image path and the sigma and gamma settings'
+  loader -[internal]-> lowpass 'inverted grayscale'
+  lowpass -[internal]-> stretch 'surviving blurred letter mass'
+  loader -[internal]-> subtractor 'the original, to subtract from'
+  lowpass -[internal]-> subtractor 'the low-pass layer'
+  stretch -[internal]-> writer 'the revealed layer'
+  subtractor -[internal]-> writer 'the isolated decoy layer'
+  stretch -[internal]-> ocr 'the revealed layer, unless --no-ocr'
+  ocr -[internal]-> cli 'transcribed hidden text, or nothing'
+
+  // ── reads and writes ─────────────────────────────────────────────────────
+
+  loader -[persist]-> workDir 'reads the decoy-font image'
+  loader -[persist]-> samples 'reads a bundled example when one is passed'
+  writer -[persist]-> workDir 'writes revealed.png and decoy.png'
+  batchDecoder -[persist]-> workDir 'writes one revealed layer per input, hidden layer only'
+  batchDecoder -[persist]-> samples 'reads the bundled examples'
+
+  // ── outward dependencies ─────────────────────────────────────────────────
+
+  ocr -[uses]-> ocrEngine 'image_to_string() on the revealed layer'
+  decoderCli -[install]-> packageRegistry 'pip install -r requirements.txt'
+  analyst -[install]-> ocrEngine 'winget install UB-Mannheim.TesseractOCR, if OCR is wanted'
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  DEPLOYMENT — where each container actually runs
+//  "Local by design" means the decoder runs wherever the skill is executing,
+//  which is two different machines. That is what this view exists to show.
+// ═══════════════════════════════════════════════════════════════════════════
+
+deployment {
+
+  devMachine = workstation 'Analyst Workstation' {
+    technology 'macOS · Linux · Windows · Python 3.8+'
+
+    claudeCodeNode = instanceOf claudeCodeHost
+    codexNode = instanceOf codexHost
+    ccPluginNode = instanceOf decoyFontDecoder.claudeCodePlugin
+    codexPluginNode = instanceOf decoyFontDecoder.codexPlugin
+    decoderNode = instanceOf decoyFontDecoder.decoderCli
+    batchNode = instanceOf decoyFontDecoder.batchDecoder
+    workDirNode = instanceOf decoyFontDecoder.workDir
+    samplesNode = instanceOf decoyFontDecoder.samples
+    tesseractNode = instanceOf ocrEngine
+  }
+
+  anthropicCloud = platform 'Claude.ai' {
+    technology 'Uploaded skill · code sandbox'
+
+    hostNode = instanceOf claudeAiHost
+    caSkillNode = instanceOf decoyFontDecoder.claudeAiSkill
+    sandboxDecoder = instanceOf decoyFontDecoder.decoderCli {
+      title 'Decoder CLI, in the sandbox'
+    }
+    sandboxWorkDir = instanceOf decoyFontDecoder.workDir {
+      title 'Sandbox Working Directory'
+    }
+  }
+
+  github = platform 'GitHub' {
+    technology 'Repository · plugin marketplace'
+    repoNode = instanceOf codeHost
+  }
+
+  pypi = platform 'PyPI' {
+    registryNode = instanceOf packageRegistry
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  VIEWS — one per C4 level
+// ═══════════════════════════════════════════════════════════════════════════
+
+views {
+
+  // ── Level 1 ──────────────────────────────────────────────────────────────
+
+  view index {
+    title 'Level 1 — System Context'
+    description '''
+      One analyst, one system, and the runtimes it plugs into. No filtering:
+      with the boundary drawn correctly, `include *` already produces exactly
+      the people, the system and the systems it does not own.
+    '''
+
+    include *
+
+    // each host invokes a skill AND reads the output files back, so every one
+    // of these merges to "[...]" unless it is named here. The specific titles
+    // stay in the model for Level 2 and 3.
+    include analyst -> decoyFontDecoder with {
+      title 'runs the decoder directly, or via a plugin, or from a pasted workflow'
+    }
+    include claudeCodeHost -> decoyFontDecoder with {
+      title 'installs the plugin, runs the decoder, reads both layers'
+    }
+    include codexHost -> decoyFontDecoder with {
+      title 'runs the bundled decoder, displays both layers in the task'
+    }
+    include claudeAiHost -> decoyFontDecoder with {
+      title 'runs the uploaded skill inside its sandbox'
+    }
+
+    // Level 1 is meant to survive a non-technical reader, so the command-line
+    // specifics get overridden here rather than removed from the model
+    include decoyFontDecoder -> ocrEngine with {
+      title 'transcribes the revealed layer, when it is installed'
+    }
+    include decoyFontDecoder -> packageRegistry with {
+      title 'resolves its Python dependencies'
+    }
+    include analyst -> ocrEngine with {
+      title 'installs the optional OCR engine'
+    }
+
+    style * {
+      color muted
+    }
+    style decoyFontDecoder {
+      color brand-green
+    }
+    style analyst {
+      color python-blue
+    }
+    style claudeCodeHost, claudeAiHost {
+      color claude-clay
+    }
+    style codexHost {
+      color codex-ink
+    }
+
+    autoLayout TopBottom 140 120
+  }
+
+  // ── Level 2 ──────────────────────────────────────────────────────────────
+
+  view containers of decoyFontDecoder {
+    title 'Level 2 — Containers'
+    description '''
+      Eight containers. One decoder, one batch variant, two file stores, and
+      four packagings of the same skill — which is the actual shape of this
+      repository: the algorithm is small, the distribution is most of the work.
+    '''
+
+    include *
+
+    include decoyFontDecoder.decoderCli -> decoyFontDecoder.workDir with {
+      title 'reads the image, writes revealed.png and decoy.png'
+    }
+
+    // the slash command and the natural-language auto-invoke merge to "[...]"
+    include claudeCodeHost -> decoyFontDecoder.claudeCodePlugin with {
+      title 'runs /decoy-decode, or auto-invokes on a plain ask'
+    }
+
+    autoLayout TopBottom 120 100
+  }
+
+  // ── Level 3, the decoder ─────────────────────────────────────────────────
+
+  view components of decoyFontDecoder.decoderCli {
+    title 'Level 3 — Decoder Components'
+    description '''
+      The pipeline as code. Two branches leave the low-pass step: one keeps
+      what survived the blur, the other subtracts it away to recover what the
+      blur destroyed. Both get written, so the reading can be checked.
+    '''
+
+    include *
+
+    autoLayout LeftRight 120 90
+  }
+
+  // ── Level 3, the packaging ───────────────────────────────────────────────
+
+  view packaging {
+    title 'Level 3 — Skill packages'
+    description '''
+      Four surfaces, one skill. Every package terminates in the same decode.py
+      call, which is why the agents agree with each other and with the CLI.
+    '''
+
+    include
+      analyst,
+      claudeCodeHost,
+      codexHost,
+      claudeAiHost,
+      decoyFontDecoder.decoderCli,
+      decoyFontDecoder.chatPrompt
+
+    include decoyFontDecoder.claudeCodePlugin, decoyFontDecoder.claudeCodePlugin.*
+    include decoyFontDecoder.codexPlugin, decoyFontDecoder.codexPlugin.*
+    include decoyFontDecoder.claudeAiSkill, decoyFontDecoder.claudeAiSkill.*
+
+    autoLayout LeftRight 120 90
+  }
+}
+
+// ── Dynamic views, one per flow ────────────────────────────────────────────
+
+views {
+
+  dynamic view decodeFlow {
+    title 'Flows / 1 · Decode with an agent'
+    description '''
+      The path the README leads with. Note the last two steps: the agent does
+      not trust the OCR string, it opens revealed.png and reads it. OCR is
+      corroboration, not the answer.
+    '''
+    variant sequence
+
+    analyst -> claudeCodeHost 'What does decoy-image.png really say?'
+
+    alt {
+      when 'explicit command' {
+        claudeCodeHost -> slashCommand '/decoy-decode path/to/decoy-image.png'
+        slashCommand -> ccSkill 'passes the image path through'
+      }
+      else 'natural-language ask' {
+        claudeCodeHost -> ccSkill 'auto-invokes on the image reference'
+      }
+    }
+
+    ccSkill -> cli 'python decode.py IMAGE -o OUT_DIR'
+    cli -> workDir 'reads the decoy-font image'
+    cli -> cli 'separates the two spatial-frequency layers'
+    cli -> workDir 'writes revealed.png and decoy.png'
+
+    try {
+      cli -> ocrEngine 'image_to_string() on the revealed layer'
+      cli <- ocrEngine 'transcribed hidden text'
+    } catch 'Tesseract not installed' {
+      cli -> cli 'skips OCR — both layers are still written'
+    }
+
+    ccSkill <- cli 'output paths, and the transcript if there was one'
+    claudeCodeHost -> workDir 'opens revealed.png and decoy.png'
+    claudeCodeHost -> claudeCodeHost 'reads the blurred layer, checks it against the sharp one'
+    analyst <- claudeCodeHost 'the real message, and the fake text it was meant to fall for'
+  }
+
+  dynamic view pipelineFlow {
+    title 'Flows / 2 · Spatial-frequency separation'
+    description '''
+      Inside decode.py. Inverting first is what makes the trick work: ink mass
+      becomes signal, so a thin outline has almost nothing to contribute and a
+      blurred glyph has a lot. The Gaussian then keeps only the second.
+    '''
+    variant sequence
+
+    cli -> loader 'IMAGE, --sigma-frac, --gamma'
+    loader -> workDir 'reads the image'
+    loader -> loader 'grayscale, then invert — ink mass becomes signal'
+    loader -> lowpass 'inverted grayscale'
+    lowpass -> lowpass 'Gaussian blur, sigma ~ 1% of the long edge'
+
+    parallel {
+      lowpass -> stretch 'what survived the blur — the blurred letter mass'
+      lowpass -> subtractor 'the low-pass layer, to remove'
+    }
+
+    stretch -> stretch 'contrast stretch, then gamma boost to dark-on-white'
+    stretch -> writer 'the revealed layer'
+    writer -> workDir 'revealed.png — the authoritative layer'
+
+    loader -> subtractor 'the original, to subtract from'
+    subtractor -> subtractor 'original minus low-pass — the sharp remainder'
+    subtractor -> writer 'the isolated decoy layer'
+    writer -> workDir 'decoy.png — the text planted for machines'
+
+    opt 'OCR enabled, --no-ocr not passed' {
+      stretch -> ocr 'the revealed layer'
+
+      try {
+        ocr -> ocrEngine 'image_to_string()'
+        ocr <- ocrEngine 'hidden text'
+        ocr -> cli 'reports the transcript alongside both paths'
+      } catch 'Tesseract unavailable' {
+        ocr -> cli 'no transcript — the agent reads revealed.png visually'
+      }
+    }
+  }
+
+  dynamic view claudeAiFlow {
+    title 'Flows / 3 · Claude.ai, build and upload'
+    description '''
+      The only surface that needs a build step, because the skill has to travel
+      as a zip. Decoding still runs on the machine executing the skill — here
+      that machine is the sandbox rather than the analyst laptop.
+    '''
+    variant sequence
+
+    analyst -> zipBuilder 'python claude-ai-skill/build-zip.py'
+    zipBuilder -> caSkillSource 'reads SKILL.md and the decoder'
+    zipBuilder -> workDir 'writes decoy-decode.zip'
+    analyst -> claudeAiHost 'uploads it under Customize then Skills'
+    analyst -> claudeAiHost 'new chat, attaches the image, asks what it really says'
+    claudeAiHost -> caSkillSource 'loads the skill'
+    caSkillSource -> cli 'python decode.py IMAGE, in the sandbox'
+    cli -> workDir 'writes revealed.png and decoy.png'
+    caSkillSource <- cli 'both layer paths'
+    claudeAiHost -> workDir 'views both layers'
+    analyst <- claudeAiHost 'hidden message, and the decoy it was hiding behind'
+  }
+
+  dynamic view cliFlow {
+    title 'Flows / 4 · Plain Python, no agent'
+    description '''
+      The fallback that keeps the project honest: if the decoding only worked
+      inside an agent, the agent would be doing the reasoning. It is not.
+    '''
+    variant sequence
+
+    analyst -> packageRegistry 'pip install -r requirements.txt'
+    analyst <- packageRegistry 'OpenCV, NumPy, pytesseract'
+    analyst -> cli 'python decode.py decoy-font-message.png'
+    cli -> samples 'reads the bundled example'
+    cli -> cli 'inverts, low-passes, stretches, subtracts'
+    cli -> workDir 'writes revealed.png and decoy.png'
+
+    opt 'Tesseract present' {
+      cli -> ocrEngine 'reads the revealed layer'
+      cli <- ocrEngine 'the hidden sentence'
+    }
+
+    analyst <- cli 'prints the hidden text to stdout'
+    analyst -> workDir 'opens decoy.png — the gibberish the machines were meant to report'
+
+    opt 'a folder of images rather than one' {
+      analyst -> batchDecoder 'python squint_decode.py'
+      batchDecoder -> workDir 'one revealed layer per image, no decoy layer, no OCR'
+    }
+  }
+
+  dynamic view installFlow {
+    title 'Flows / 5 · Install, per surface'
+    description '''
+      Three plugin surfaces and a standalone path off one repository. Only the
+      Claude.ai branch needs a build step.
+    '''
+    variant sequence
+
+    alt {
+      when 'Claude Code' {
+        analyst -> claudeCodeHost '/plugin marketplace add haroontrailblazer/decoy-font-decoder'
+        claudeCodeHost -> codeHost 'fetches the marketplace entry'
+        claudeCodeHost <- codeHost 'plugin manifest and skill'
+        analyst -> claudeCodeHost '/plugin install decoy-font-decoder@decoy-font-tools'
+        claudeCodeHost -> ccSkill 'registers the skill and /decoy-decode'
+      }
+      else 'Codex or Claude.ai' {
+        alt {
+          when 'Codex' {
+            analyst -> codexHost 'adds the repository as a plugin source'
+            codexHost -> codeHost 'installs Decoy Font Decoder'
+            codexHost -> codexSkill 'registers $decoy-decode'
+          }
+          else 'Claude.ai' {
+            analyst -> zipBuilder 'python claude-ai-skill/build-zip.py'
+            zipBuilder -> workDir 'decoy-decode.zip'
+            analyst -> claudeAiHost 'uploads it under Customize then Skills'
+          }
+        }
+      }
+    }
+
+    opt 'standalone, or any agent that needs the decoder present' {
+      analyst -> packageRegistry 'pip install -r requirements.txt'
+    }
+
+    opt 'OCR wanted on top of the visual read' {
+      analyst -> ocrEngine 'winget install UB-Mannheim.TesseractOCR'
+    }
+
+    opt 'no plugin system at all' {
+      analyst -> chatPrompt 'copies prompts/decode-in-chat.md and pastes it into the chat'
+    }
+  }
+}
+
+// ── Deployment ─────────────────────────────────────────────────────────────
+
+views {
+
+  deployment view production {
+    title 'Deployment / Where it runs'
+    description '''
+      The decoder appears twice on purpose. "Local by design" does not mean one
+      machine, it means the machine executing the skill — the laptop for Claude
+      Code and Codex, the sandbox for Claude.ai. Neither sends the image out.
+    '''
+    includeAncestors: true
+
+    include *
+    include
+      devMachine.**,
+      anthropicCloud.**,
+      github.**,
+      pypi.**
+
+    autoLayout LeftRight 120 90
+  }
+}

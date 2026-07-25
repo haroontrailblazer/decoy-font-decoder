@@ -2,6 +2,8 @@
 
 # Decoy Font Decoder
 
+https://playground.likec4.dev/share/tnDd4YI0Fb/
+
 ### Give AI agents squint vision.
 
 Decode the real text hidden behind “decoy font” images with **Codex**,
