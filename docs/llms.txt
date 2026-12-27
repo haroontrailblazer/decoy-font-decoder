@@ -1,0 +1,14 @@
+# Decoy Font Decoder
+
+> Decoy Font Decoder is an open-source Python decoder and agent plugin. It separates the real blurred message from the sharp fake outlines in decoy-font images.
+
+## Pages
+
+- [Home](https://decoyfont.haroon.pro/): what it does, with examples
+- [Docs](https://decoyfont.haroon.pro/docs): install and use it
+
+## About
+
+- [Source code](https://github.com/haroontrailblazer/decoy-font-decoder)
+- [Case study](https://haroon.pro/work/decoy-font-decoder): how it was made
+- Built by [Haroon K.M](https://haroon.pro/), AI/ML Engineer in Chennai, India
