@@ -1,6 +1,6 @@
 # ================================================================
 # robots.txt - Decoy Font Decoder
-# https://decoyfont-decoder.vercel.app
+# https://decoyfont.haroon.pro
 # Last updated: 2026-07-24
 # ================================================================
 
@@ -110,4 +110,4 @@ Allow: /
 User-agent: *
 Allow: /
 
-Sitemap: https://decoyfont-decoder.vercel.app/sitemap.xml
+Sitemap: https://decoyfont.haroon.pro/sitemap.xml
